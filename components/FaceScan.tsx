@@ -179,10 +179,17 @@ export default function FaceScan() {
     setPhase('starting');
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser will not give the page the front camera.');
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
-        audio: false,
-      });
+      // A camera that never answers would leave the screen on "Opening…"
+      // forever, so give it a deadline and say so if it misses it.
+      const stream = await Promise.race([
+        navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false,
+        }),
+        new Promise<never>((_, reject) =>
+          window.setTimeout(() => reject(new Error('The camera did not start. Close other apps using it and try again.')), 10_000),
+        ),
+      ]);
       streamRef.current = stream;
       const video = videoRef.current;
       if (!video) throw new Error('Video element missing');
@@ -313,11 +320,24 @@ export default function FaceScan() {
           <div className="readout-side">Pulse estimate</div>
         </div>
       ) : scanning ? (
-        <div className="readout">
-          <h2 className="face-title num">
-            {phase === 'starting' ? 'Opening camera…' : `${Math.max(0, Math.ceil(DURATION * (1 - progress)))} s left`}
-          </h2>
-          <div className="readout-side">{demo ? 'Demo face' : 'Stay centred'}</div>
+        <div className="readout face-readout">
+          <div>
+            <h2 className="face-title num">
+              {phase === 'starting' ? 'Opening…' : `${Math.max(0, Math.ceil(DURATION * (1 - progress)))} s left`}
+            </h2>
+            <p className="face-conditions">{demo ? 'Demo face' : 'Stay centred, no flash'}</p>
+          </div>
+
+          <div className="face-preview-wrap">
+            <video ref={videoRef} playsInline muted autoPlay className="face-preview" />
+            <svg className="face-roi" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              {boxPct ? (
+                <rect x={boxPct.x} y={boxPct.y} width={boxPct.w} height={boxPct.h} />
+              ) : (
+                <rect x="26" y="12" width="48" height="72" className="guide" />
+              )}
+            </svg>
+          </div>
         </div>
       ) : (
         <div className="readout">
@@ -342,89 +362,13 @@ export default function FaceScan() {
         {phase === 'starting' && <div className="trace-empty">Opening the front camera…</div>}
       </div>
 
-      <div className="face-capture">
-        <div className="face-preview-wrap">
-          <video ref={videoRef} playsInline muted autoPlay className="face-preview" />
-          <svg className="face-roi" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-            {boxPct ? (
-              <rect x={boxPct.x} y={boxPct.y} width={boxPct.w} height={boxPct.h} />
-            ) : (
-              <rect x="24" y="12" width="52" height="72" className="guide" />
-            )}
-          </svg>
-        </div>
-        <div className="face-capture-copy">
-          <p className="face-capture-hint">
-            {demo
-              ? 'Demo scan: the preview stays empty because there is no camera feed.'
-              : faceSeen
-                ? 'In frame. Hold still.'
-                : 'Move your face into the frame.'}
-          </p>
-          <p className="face-conditions">Front camera, mirrored, no flash</p>
-        </div>
-      </div>
-
-      {(phase === 'done' || phase === 'refused') && result && (
-        <div className="quality">
-          <div className="quality-row">
-            <span>Signal quality</span>
-            <span className="num">{result.quality} / 100</span>
-          </div>
-          <progress className={`bar ${result.quality < 60 ? 'warn' : ''}`} max={100} value={Math.max(3, result.quality)} aria-hidden="true" />
-          {v && <p className="face-conditions">Head steadiness {v.steadiness}/100 · 20s, front camera, no flash</p>}
-        </div>
-      )}
-
-      {phase === 'done' && result && (
-        <>
-          <dl className="face-values">
-            <div>
-              <dt>HRV</dt>
-              <dd>
-                {result.rmssd !== null && result.sdnn !== null
-                  ? `RMSSD ${result.rmssd} ms · SDNN ${result.sdnn} ms`
-                  : 'Beat timing unclear'}
-              </dd>
-            </div>
-            <div>
-              <dt>Breathing</dt>
-              <dd>{result.breathsPerMin !== null ? `${result.breathsPerMin} breaths/min` : 'No clear breathing pattern'}</dd>
-            </div>
-          </dl>
-
-          {v && (
-            <details className="face-observations">
-              <summary>Visual observations</summary>
-              <p>Lighting can change how skin tone and shadows appear. These are observations only.</p>
-              <ul>
-                <li>{v.underEyeShadow > 0.13 ? 'Shadows are visible beneath the eyes.' : 'There is little visible shadow beneath the eyes.'}</li>
-                <li>{v.skinLuma < 30 ? 'The face was dim in this light, which flattens skin tone.' : 'The visible skin tone appears fairly even in this light.'}</li>
-                <li>{v.steadiness < 55 ? 'The head moved noticeably during the scan.' : 'The head stayed steady during the scan.'}</li>
-              </ul>
-            </details>
-          )}
-        </>
-      )}
-
-      {phase === 'refused' && result?.reason && (
-        <div className="note bad">
-          <p>{result.reason}</p>
-          <p>Pulse would rather show nothing than a number it cannot stand behind.</p>
-        </div>
-      )}
-
-      {phase === 'error' && error && (
-        <div className="note bad">
-          <p>{error}</p>
-        </div>
-      )}
-
-      {scanning && !demo && !faceSeen && progress > 0.15 && (
-        <div className="note bad">
-          <p>No face detected. Sit in front of the phone at arm&rsquo;s length, with your whole face inside the frame.</p>
-        </div>
-      )}
+      <p className="face-capture-hint">
+        {demo
+          ? 'Demo scan: the preview stays empty because there is no camera feed.'
+          : faceSeen
+            ? 'In frame. Hold still.'
+            : 'Move your face into the frame.'}
+      </p>
 
       <p className="disclaimer">
         {demo
