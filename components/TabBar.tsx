@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 
 const tabs = [
   { href: '/app', label: 'Measure', icon: PulseIcon },
+  { href: '/app/face', label: 'Face', icon: FaceIcon },
   { href: '/app/log', label: 'Log', icon: LogIcon },
   { href: '/app/trends', label: 'Trends', icon: TrendsIcon },
 ];
@@ -36,6 +37,15 @@ function PulseIcon() {
     </svg>
   );
 }
+function FaceIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 8V6a2 2 0 0 1 2-2h2M20 8V6a2 2 0 0 0-2-2h-2M4 16v2a2 2 0 0 0 2 2h2M20 16v2a2 2 0 0 1-2 2h-2" />
+      <path d="M9 10.5h.01M15 10.5h.01M9 15c1.6 1.2 4.4 1.2 6 0" />
+    </svg>
+  );
+}
+
 function LogIcon() {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

@@ -6,6 +6,7 @@ import { shiftDay, today } from '@/lib/device';
 const READINGS_KEY = 'pulse.readings.v1';
 const LOG_KEY = 'pulse.logs.v1';
 const STEPS_KEY = 'pulse.steps.v1';
+const FACE_KEY = 'pulse.faces.v1';
 
 type Reading = {
   day: string;
@@ -147,7 +148,36 @@ export function getTrends(windowDays: number): Trends {
   };
 }
 
+export type FaceScan = {
+  at: string;
+  bpm: number | null;
+  quality: number;
+  rmssd: number | null;
+  sdnn: number | null;
+  breathsPerMin: number | null;
+  accepted: boolean;
+  visuals: {
+    underEyeShadow: number;
+    skinHex: string;
+    skinLuma: number;
+    blinkRate: number | null;
+    motion: number;
+    steadiness: number;
+  };
+};
+
+export function saveFaceScan(scan: Omit<FaceScan, 'at'>): void {
+  const list = read<FaceScan[]>(FACE_KEY, []);
+  list.push({ ...scan, at: new Date().toISOString() });
+  write(FACE_KEY, list.slice(-500));
+}
+
+export function lastFaceScan(): FaceScan | null {
+  const list = read<FaceScan[]>(FACE_KEY, []);
+  return list.length ? list[list.length - 1] : null;
+}
+
 export function clearAll(): void {
   if (typeof window === 'undefined') return;
-  [READINGS_KEY, LOG_KEY, STEPS_KEY].forEach((k) => window.localStorage.removeItem(k));
+  [READINGS_KEY, LOG_KEY, STEPS_KEY, FACE_KEY].forEach((k) => window.localStorage.removeItem(k));
 }

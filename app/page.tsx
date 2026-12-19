@@ -116,6 +116,31 @@ export default function Landing() {
         </section>
 
         <section className="block">
+          <h2>The face scan</h2>
+
+          <p className="sub">
+            Same camera, other way round. The front lens watches your face for twenty seconds and the
+            same arithmetic comes out: a pulse, the variation between beats, and how fast you are
+            breathing.
+          </p>
+
+          <div className="tech">
+            <div>
+              <b>Pulse</b>
+              <p>Colour changes in the skin, read from the green channel and cleaned of head movement.</p>
+            </div>
+            <div>
+              <b>HRV and breathing</b>
+              <p>Beat-to-beat variation as a rough recovery read, and the slow swell that carries each breath.</p>
+            </div>
+            <div>
+              <b>Observations</b>
+              <p>What the camera sees in this light, kept separate from the numbers and never turned into a diagnosis.</p>
+            </div>
+          </div>
+        </section>
+
+        <section className="block">
           <h2>What it doesn&rsquo;t do</h2>
 
           <p className="sub">

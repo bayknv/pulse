@@ -745,3 +745,89 @@ button:active, a:active { opacity: .72; }
   .hero-actions { gap: 16px; }
   .hero-actions .btn { padding: 0 12px; }
 }
+
+/* Face scan */
+
+.face-title {
+  font-size: 36px;
+  line-height: 1.05;
+  letter-spacing: -.05em;
+  font-weight: 650;
+  margin: 0;
+}
+
+.face-values {
+  margin: 20px 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.face-values > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.face-values dt {
+  font: 600 11px/1.4 var(--mono);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--quiet);
+}
+
+.face-values dd {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.face-conditions {
+  margin: 10px 0 0;
+  font: 500 11.5px/1.5 var(--mono);
+  letter-spacing: .04em;
+  color: var(--quiet);
+}
+
+.face-observations {
+  margin: 20px 0 0;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  color: var(--quiet);
+}
+
+.face-observations summary {
+  font: 600 11px/1.6 var(--mono);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  cursor: pointer;
+  list-style: none;
+}
+
+.face-observations summary::-webkit-details-marker { display: none; }
+
+.face-observations summary::after {
+  content: " +";
+  font-weight: 600;
+}
+
+.face-observations[open] summary::after { content: " −"; }
+
+.face-observations p,
+.face-observations ul {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.face-observations ul {
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+}
+
+.tabbar-inner { grid-template-columns: repeat(4, 1fr); }
