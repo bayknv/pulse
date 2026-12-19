@@ -274,17 +274,25 @@ export function posSignal(frames: Frame[]): { values: number[]; times: number[] 
  */
 export function breathRate(x: number[], hz = HZ): number | null {
   if (x.length < hz * 10) return null;
-  const slow = biquad(biquad(x, highpass(0.1, hz, 0.9)), lowpass(0.5, hz, 0.9));
+  const slow = smooth3(smooth3(biquad(biquad(x, highpass(0.1, hz, 0.9)), lowpass(0.4, hz, 0.9))));
   const m = mean(slow);
-  // Count how often the slow trace crosses its own mean: two crossings per
-  // breath. Immune to the lag ambiguity an autocorrelation has here.
-  let crossings = 0;
-  for (let i = 1; i < slow.length; i++) {
-    if ((slow[i - 1] - m) < 0 && (slow[i] - m) >= 0) crossings += 1;
+  const sd = stdev(slow);
+  if (!(sd > 0)) return null;
+  // Schmitt trigger: a breath has to clear a band above and below the mean
+  // before it counts, so a small wobble on the baseline is not a breath.
+  let high = false;
+  let cycles = 0;
+  for (const v of slow) {
+    if (!high && v > m + 0.35 * sd) {
+      cycles += 1;
+      high = true;
+    } else if (high && v < m - 0.35 * sd) {
+      high = false;
+    }
   }
   const dur = slow.length / hz;
-  if (dur < 10 || crossings < 2) return null;
-  const rate = (crossings / dur) * 60;
+  if (dur < 10 || cycles < 2) return null;
+  const rate = (cycles / dur) * 60;
   if (rate < 4 || rate > 40) return null;
   return Math.round(rate);
 }
