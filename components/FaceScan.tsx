@@ -19,6 +19,7 @@ export default function FaceScan() {
   const [demo, setDemo] = useState(false);
   const [liveBpm, setLiveBpm] = useState<number | null>(null);
   const [faceSeen, setFaceSeen] = useState(false);
+  const [boxPct, setBoxPct] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [saved, setSaved] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -214,6 +215,16 @@ export default function FaceScan() {
             const b = faces[0]?.boundingBox;
             box = b ? { x: b.x, y: b.y, w: b.width, h: b.height } : null;
             setFaceSeen(Boolean(b));
+            if (b && video.videoWidth) {
+              setBoxPct({
+                x: (b.x / video.videoWidth) * 100,
+                y: (b.y / video.videoHeight) * 100,
+                w: (b.width / video.videoWidth) * 100,
+                h: (b.height / video.videoHeight) * 100,
+              });
+            } else {
+              setBoxPct(null);
+            }
           } catch {
             box = null;
           }
@@ -264,9 +275,9 @@ export default function FaceScan() {
     const params = new URLSearchParams(window.location.search);
     const isDemo = params.get('demo') === '1';
     if (isDemo) setDemo(true);
-    if (isDemo && params.get('autostart') === '1' && !autostarted.current) {
+    if (params.get('autostart') === '1' && !autostarted.current) {
       autostarted.current = true;
-      window.setTimeout(() => void scan('demo'), 600);
+      window.setTimeout(() => void scan(isDemo ? 'demo' : 'camera'), 600);
     }
   }, [scan]);
 
@@ -331,7 +342,28 @@ export default function FaceScan() {
         {phase === 'starting' && <div className="trace-empty">Opening the front camera…</div>}
       </div>
 
-      <video ref={videoRef} playsInline muted className="camera" />
+      <div className="face-capture">
+        <div className="face-preview-wrap">
+          <video ref={videoRef} playsInline muted autoPlay className="face-preview" />
+          <svg className="face-roi" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            {boxPct ? (
+              <rect x={boxPct.x} y={boxPct.y} width={boxPct.w} height={boxPct.h} />
+            ) : (
+              <rect x="24" y="12" width="52" height="72" className="guide" />
+            )}
+          </svg>
+        </div>
+        <div className="face-capture-copy">
+          <p className="face-capture-hint">
+            {demo
+              ? 'Demo scan: the preview stays empty because there is no camera feed.'
+              : faceSeen
+                ? 'In frame. Hold still.'
+                : 'Move your face into the frame.'}
+          </p>
+          <p className="face-conditions">Front camera, mirrored, no flash</p>
+        </div>
+      </div>
 
       {(phase === 'done' || phase === 'refused') && result && (
         <div className="quality">
