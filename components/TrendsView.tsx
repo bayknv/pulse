@@ -49,12 +49,13 @@ export default function TrendsView() {
   const [sample, setSample] = useState(false);
 
   useEffect(() => {
+    const wantsDemo = new URLSearchParams(window.location.search).get('demo') === '1';
     fetch(`/api/trends?device=${deviceId()}&days=${WINDOW}`, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((d: Trends) => {
         const filled = fillWindow(d);
         const logged = filled.days.filter((x) => x.pulse !== null || x.sleep !== null || x.steps !== null).length;
-        if (logged === 0) {
+        if (logged === 0 || wantsDemo) {
           setSample(true);
           setData(SAMPLE);
         } else {
