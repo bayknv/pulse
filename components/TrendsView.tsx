@@ -117,7 +117,9 @@ export default function TrendsView() {
             <p className="checkins-baseline">
               Your usual: {Math.round(checkins.reduce((a, c) => a + (c.bpm as number), 0) / checkins.length)} bpm
               {' '}across {checkins.length} check-in{checkins.length === 1 ? '' : 's'}
-              {checkins.length > 1 ? `, ${when(checkins[checkins.length - 1].at)} first` : ''}.
+              {checkins.length > 1
+                ? `, since ${new Date(checkins[checkins.length - 1].at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
+                : ''}.
             </p>
             <ul className="checkins-list" style={{ marginTop: 4 }}>
               {checkins.slice(0, 5).map((c) => (
