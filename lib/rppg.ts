@@ -275,30 +275,18 @@ export function posSignal(frames: Frame[]): { values: number[]; times: number[] 
 export function breathRate(x: number[], hz = HZ): number | null {
   if (x.length < hz * 10) return null;
   const slow = biquad(biquad(x, highpass(0.1, hz, 0.9)), lowpass(0.5, hz, 0.9));
-  const n = slow.length;
   const m = mean(slow);
-  const v = slow.map((a) => a - m);
-  const minLag = Math.max(3, Math.round(2 * hz)); // 30 breaths/min
-  const maxLag = Math.min(n - 2, Math.round(10 * hz)); // 6 breaths/min
-  if (maxLag <= minLag) return null;
-  const scores: number[] = [];
-  let best = -Infinity;
-  for (let lag = minLag; lag <= maxLag; lag++) {
-    let sum = 0;
-    for (let i = 0; i + lag < n; i++) sum += v[i] * v[i + lag];
-    const score = sum / (n - lag);
-    scores[lag] = score;
-    if (score > best) best = score;
+  // Count how often the slow trace crosses its own mean: two crossings per
+  // breath. Immune to the lag ambiguity an autocorrelation has here.
+  let crossings = 0;
+  for (let i = 1; i < slow.length; i++) {
+    if ((slow[i - 1] - m) < 0 && (slow[i] - m) >= 0) crossings += 1;
   }
-  if (!(best > 0)) return null;
-  for (let lag = minLag; lag <= maxLag; lag++) {
-    if (scores[lag] >= best * 0.9) {
-      const rate = 60 / (lag / hz);
-      if (rate < 4 || rate > 40) return null;
-      return Math.round(rate);
-    }
-  }
-  return null;
+  const dur = slow.length / hz;
+  if (dur < 10 || crossings < 2) return null;
+  const rate = (crossings / dur) * 60;
+  if (rate < 4 || rate > 40) return null;
+  return Math.round(rate);
 }
 
 export function analyzeFace(frames: Frame[], hz = HZ): ScanResult {

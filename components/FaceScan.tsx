@@ -221,11 +221,20 @@ export default function FaceScan() {
 
       previewRef.current = window.setInterval(() => {
         const frames = framesRef.current;
-        if (frames.length < HZ * 6) return;
-        const partial = analyzeFace(frames.slice(-HZ * 12));
-        if (partial.trace.length) draw(partial.trace, partial.peaks);
-        setLiveBpm(partial.bpm);
-      }, 900);
+        if (frames.length < HZ * 3) return;
+        const partial = analyzeFace(frames.slice(-HZ * 14));
+        if (partial.trace.length) {
+          draw(partial.trace, partial.peaks);
+          setLiveBpm(partial.bpm);
+          return;
+        }
+        // Too early for a rate: still show the shape of the signal so the
+        // screen is not blank while it settles.
+        const recent = frames.slice(-HZ * 6).map((f) => f.rgb.g);
+        if (recent.length < 30) return;
+        const avg = recent.reduce((a, b) => a + b, 0) / recent.length;
+        draw(recent.map((v) => v - avg), []);
+      }, 700);
     } catch (err) {
       stop();
       setPhase('error');
