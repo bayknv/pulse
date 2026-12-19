@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { deviceId, getJSON, postJSON, today } from '@/lib/device';
+import { saveLog, todayEntry } from '@/lib/store';
 
 const FEEL = [
   { v: 1, label: 'Rough' },
@@ -39,32 +39,26 @@ export default function LogForm() {
 
   useEffect(() => {
     let alive = true;
-    getJSON<TodayResponse>(`/api/today?device=${deviceId()}&day=${today()}`)
-      .then((d) => {
-        if (!alive) return;
-        if (d.log) {
-          if (d.log.sleep !== null) setSleep(Number(d.log.sleep));
-          setFeel(d.log.feel);
-          setWorkout(d.log.workout_type ?? 'none');
-          if (d.log.workout_minutes) setMinutes(d.log.workout_minutes);
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
+    const d = todayEntry();
+    if (alive) {
+      if (d.log) {
+        if (d.log.sleep !== null) setSleep(Number(d.log.sleep));
+        setFeel(d.log.feel);
+        setWorkout(d.log.workout_type ?? 'none');
+        if (d.log.workout_minutes) setMinutes(d.log.workout_minutes);
+      }
+      setLoading(false);
+    }
     return () => {
       alive = false;
     };
   }, []);
 
-  const save = useCallback(async () => {
+  const save = useCallback(() => {
     setSaving(true);
     setError(null);
     try {
-      await postJSON('/api/log', {
-        device: deviceId(),
-        day: today(),
+      saveLog({
         sleep,
         feel,
         workoutType: workout,
@@ -73,7 +67,7 @@ export default function LogForm() {
       setSaved(true);
       window.setTimeout(() => setSaved(false), 2600);
     } catch {
-      setError('Could not save. Check the connection and try again.');
+      setError('Could not save to this device. Its storage may be full.');
     } finally {
       setSaving(false);
     }

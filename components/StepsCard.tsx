@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { deviceId, getJSON, postJSON, today } from '@/lib/device';
+import { saveSteps, todayEntry } from '@/lib/store';
 
 type MotionEventCtor = typeof DeviceMotionEvent & { requestPermission?: () => Promise<'granted' | 'denied'> };
 
@@ -18,24 +18,17 @@ export default function StepsCard() {
 
   useEffect(() => {
     let alive = true;
-    getJSON<{ steps: number | null }>(`/api/today?device=${deviceId()}&day=${today()}`)
-      .then((d) => {
-        if (alive && typeof d.steps === 'number') setBase(d.steps);
-      })
-      .catch(() => {});
+    const d = todayEntry();
+    if (alive && typeof d.steps === 'number') setBase(d.steps);
     return () => {
       alive = false;
     };
   }, []);
 
-  const flush = useCallback(async () => {
+  const flush = useCallback(() => {
     if (!dirty.current) return;
     dirty.current = false;
-    try {
-      await postJSON('/api/steps', { device: deviceId(), day: today(), steps: base + countRef.current });
-    } catch {
-      dirty.current = true;
-    }
+    saveSteps(base + countRef.current);
   }, [base]);
 
   const onMotion = useCallback((event: DeviceMotionEvent) => {

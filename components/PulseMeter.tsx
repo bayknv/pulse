@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { analyze, bandpass, detrend, findPeaks, resample, type Analysis, type Sample } from '@/lib/ppg';
 import { demoSignal } from '@/lib/demo';
-import { deviceId, postJSON, today } from '@/lib/device';
+import { today } from '@/lib/device';
+import { saveReading } from '@/lib/store';
 
 const DURATION = 30;
 const SAMPLE_HZ = 30;
@@ -92,21 +93,16 @@ export default function PulseMeter() {
     setPhase(result.refused ? 'refused' : 'done');
     setProgress(1);
     if (result.trace.length) drawTrace(result.trace, result.peaks);
-    try {
-      await postJSON('/api/pulse', {
-        device: deviceId(),
-        day: today(),
-        bpm: result.bpm,
-        quality: result.quality,
-        beats: result.beats,
-        durationS: Math.round(result.duration),
-        accepted: !result.refused,
-        reason: result.refused,
-      });
-      setSaved(true);
-    } catch {
-      setSaved(false);
-    }
+    saveReading({
+      day: today(),
+      bpm: result.bpm,
+      quality: result.quality,
+      beats: result.beats,
+      durationS: Math.round(result.duration),
+      accepted: !result.refused,
+      reason: result.refused,
+    });
+    setSaved(true);
   }, [drawTrace]);
 
   const tick = useCallback((source: 'camera' | 'demo') => {
@@ -280,19 +276,20 @@ export default function PulseMeter() {
           : 'Ready';
 
   return (
-    <section className="card meter" aria-live="polite">
+    <section
+      className="meter"
+      data-phase={phase}
+      data-demo={demo}
+      aria-live="polite"
+    >
       <div className="meter-top">
         <span className="meter-label">Pulse</span>
-        <span className={`chip ${measuring ? 'live' : phase === 'done' ? 'good' : ''}`}>{chip}</span>
+        <span
+          className={`chip ${measuring ? 'live' : phase === 'done' ? 'good' : ''}`}
+        >
+          {chip}
+        </span>
       </div>
-
-      <div className="trace-wrap">
-        <canvas ref={canvasRef} aria-hidden="true" />
-        {phase === 'idle' && <div className="trace-empty">The trace appears here once the camera sees your fingertip.</div>}
-        {phase === 'starting' && <div className="trace-empty">Opening the camera…</div>}
-      </div>
-
-      <video ref={videoRef} playsInline muted style={{ position: 'absolute', width: 1, height: 1, opacity: 0.01, pointerEvents: 'none' }} />
 
       {phase === 'done' && analysis?.bpm ? (
         <div className="readout">
@@ -300,6 +297,7 @@ export default function PulseMeter() {
             {analysis.bpm}
             <small>bpm</small>
           </div>
+
           <div className="readout-side">
             {analysis.beats} beats in {Math.round(analysis.duration)}s
           </div>
@@ -312,19 +310,66 @@ export default function PulseMeter() {
               <small>bpm</small>
             </div>
           ) : (
-            <div className="readout-side" style={{ paddingBottom: 2, fontSize: 14 }}>
+            <div className="readout-side">
               Listening for a beat…
             </div>
           )}
-          <div className="readout-side">{Math.round(progress * 100)}% of 30s</div>
+
+          <div className="readout-side">
+            {Math.round(progress * 100)}% of 30s
+          </div>
         </div>
       ) : (
         <div className="readout">
-          <div className="readout-side" style={{ paddingBottom: 2, fontSize: 14 }}>
+          <div className="readout-side">
             {phase === 'refused' ? 'No number, on purpose' : 'Nothing measured yet'}
           </div>
         </div>
       )}
+
+      <div className="signal trace-wrap">
+        <svg
+          className="ink-filter"
+          width="0"
+          height="0"
+          aria-hidden="true"
+        >
+          <defs>
+            <filter id="pulse-ink" colorInterpolationFilters="sRGB">
+              {/* Map the canvas line and peak dots to signal red and ink. */}
+              <feColorMatrix
+                values="1.120 .098 0 0 0
+                        .208 .232 0 0 0
+                        .135 .222 0 0 0
+                        0 0 0 1 0"
+              />
+            </filter>
+          </defs>
+        </svg>
+
+        <canvas ref={canvasRef} aria-hidden="true" />
+
+        {phase === 'idle' && (
+          <div className="trace-empty">
+            <svg viewBox="0 0 96 80" aria-hidden="true">
+              <path d="M12 70V18A10 10 0 0 1 22 8h43a10 10 0 0 1 10 10v14" />
+              <circle cx="33" cy="29" r="12" />
+              <circle cx="33" cy="29" r="6" />
+              <circle cx="56" cy="29" r="4" />
+              <path d="M56 73 30 47a13 13 0 0 1 18-19l39 39" />
+              <path d="M40 50l-6-6a7 7 0 0 1 10-10l6 6z" />
+            </svg>
+
+            The trace appears here once the camera sees your fingertip.
+          </div>
+        )}
+
+        {phase === 'starting' && (
+          <div className="trace-empty">Opening the camera…</div>
+        )}
+      </div>
+
+      <video ref={videoRef} playsInline muted className="camera" />
 
       {(phase === 'done' || phase === 'refused') && analysis && (
         <div className="quality">
@@ -332,9 +377,13 @@ export default function PulseMeter() {
             <span>Signal quality</span>
             <span className="num">{analysis.quality} / 100</span>
           </div>
-          <div className={`bar ${analysis.quality < 60 ? 'warn' : ''}`}>
-            <i style={{ width: `${Math.max(3, analysis.quality)}%` }} />
-          </div>
+
+          <progress
+            className={`bar ${analysis.quality < 60 ? 'warn' : ''}`}
+            max={100}
+            value={Math.max(3, analysis.quality)}
+            aria-hidden="true"
+          />
         </div>
       )}
 
@@ -342,10 +391,11 @@ export default function PulseMeter() {
         <div className="note ok">
           <p>
             {analysis && analysis.quality >= 75
-              ? 'Clean signal. This should land within a few beats of a real measurement.'
-              : 'Readable, but not the cleanest signal. Treat it as an estimate.'}
+              ? 'Clean signal. An approximate camera estimate, not a measurement: nothing here has been checked against a medical device.'
+              : 'Readable, but not the cleanest signal. Treat the number as a rough guide.'}
           </p>
-          <p style={{ opacity: 0.8 }}>
+
+          <p>
             Saved to today{saved ? '' : '…'}. A camera pulse is approximate; it is not a medical reading.
           </p>
         </div>
@@ -354,7 +404,8 @@ export default function PulseMeter() {
       {phase === 'refused' && analysis?.reason && (
         <div className="note bad">
           <p>{analysis.reason}</p>
-          <p style={{ opacity: 0.8 }}>
+
+          <p>
             Pulse would rather show nothing than a number it cannot stand behind.
           </p>
         </div>
@@ -368,9 +419,17 @@ export default function PulseMeter() {
 
       {torch === false && phase === 'measuring' && (
         <div className="note ok">
-          <p>This camera didn&rsquo;t offer the flash. Cover the lens fully with your fingertip in a lit room and it will still work.</p>
+          <p>
+            This camera didn&rsquo;t offer the flash. Cover the lens fully with your fingertip in a lit room and it will still work.
+          </p>
         </div>
       )}
+
+      <p className="disclaimer">
+        {demo
+          ? 'Demo signal: this trace is generated, not from your camera, so you can see how a reading looks.'
+          : 'Cover the rear camera and flash with your fingertip. Keep still and let it run. Pulse is not a medical device and gives no medical advice.'}
+      </p>
 
       <div className="meter-actions">
         {measuring ? (
@@ -383,12 +442,6 @@ export default function PulseMeter() {
           </button>
         )}
       </div>
-
-      <p className="disclaimer">
-        {demo
-          ? 'Demo signal: this trace is generated, not from your camera, so you can see how a reading looks.'
-          : 'Cover the rear camera and flash with your fingertip. Keep still and let it run. Pulse is not a medical device and gives no medical advice.'}
-      </p>
     </section>
   );
 }

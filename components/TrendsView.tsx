@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { BarChart, LineChart } from '@/components/Charts';
-import { deviceId, shiftDay, today } from '@/lib/device';
+import { shiftDay, today } from '@/lib/device';
+import { getTrends } from '@/lib/store';
 import type { Trends } from '@/lib/types';
 
 const WINDOW = 14;
@@ -50,19 +51,18 @@ export default function TrendsView() {
 
   useEffect(() => {
     const wantsDemo = new URLSearchParams(window.location.search).get('demo') === '1';
-    fetch(`/api/trends?device=${deviceId()}&days=${WINDOW}`, { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((d: Trends) => {
-        const filled = fillWindow(d);
-        const logged = filled.days.filter((x) => x.pulse !== null || x.sleep !== null || x.steps !== null).length;
-        if (logged === 0 || wantsDemo) {
-          setSample(true);
-          setData(SAMPLE);
-        } else {
-          setData(filled);
-        }
-      })
-      .catch(() => setError(true));
+    try {
+      const filled = fillWindow(getTrends(WINDOW));
+      const logged = filled.days.filter((x) => x.pulse !== null || x.sleep !== null || x.steps !== null).length;
+      if (logged === 0 || wantsDemo) {
+        setSample(true);
+        setData(SAMPLE);
+      } else {
+        setData(filled);
+      }
+    } catch {
+      setError(true);
+    }
   }, []);
 
   const series = useMemo(() => {

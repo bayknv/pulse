@@ -1,4 +1,4 @@
-const CACHE = 'pulse-v1';
+const CACHE = 'pulse-v2';
 const SHELL = ['/app', '/app/log', '/app/trends', '/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
