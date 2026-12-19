@@ -1,15 +1,36 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { analyzeFace, demoFrames, FACE_COPY, type Frame, type ScanResult } from '@/lib/rppg';
-import { saveFaceScan } from '@/lib/store';
+import { listFaceScans, saveFaceScan, type FaceScan as StoredScan } from '@/lib/store';
+import { summarise } from '@/lib/summary';
 
 const DURATION = 20;
 const HZ = 30;
+const MOTION_MAX = 0.035;
+const LUMA_MIN = 0.16;
+const LUMA_MAX = 0.94;
+const STUCK_AFTER = 4;
 
 type Phase = 'idle' | 'starting' | 'scanning' | 'done' | 'refused' | 'error';
+type Step = 'frame' | 'still' | 'measure';
 
 type FaceBox = { x: number; y: number; w: number; h: number };
+
+const STEP_COPY: Record<Step, { title: string; hint: string }> = {
+  frame: { title: 'Sit in the light', hint: 'Put your face in the box. Light in front of you, nothing bright behind.' },
+  still: { title: 'Hold still', hint: 'Breathe normally. Moving blurs the trace.' },
+  measure: { title: 'Reading now', hint: 'Breathe normally and keep still.' },
+};
+
+function whenLabel(iso: string): string {
+  const d = new Date(iso);
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  const day = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  return sameDay ? `Today ${time}` : `${day} ${time}`;
+}
 
 export default function FaceScan() {
   const [phase, setPhase] = useState<Phase>('idle');
@@ -17,10 +38,11 @@ export default function FaceScan() {
   const [result, setResult] = useState<ScanResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [demo, setDemo] = useState(false);
-  const [liveBpm, setLiveBpm] = useState<number | null>(null);
-  const [faceSeen, setFaceSeen] = useState(false);
   const [boxPct, setBoxPct] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [saved, setSaved] = useState(false);
+  const [step, setStep] = useState<Step>('frame');
+  const [stuck, setStuck] = useState<string | null>(null);
+  const [history, setHistory] = useState<StoredScan[]>([]);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -43,6 +65,10 @@ export default function FaceScan() {
 
   useEffect(() => stop, [stop]);
 
+  useEffect(() => {
+    setHistory(listFaceScans().slice().reverse());
+  }, [saved]);
+
   const draw = useCallback((trace: number[], peaks: number[]) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -61,10 +87,10 @@ export default function FaceScan() {
     for (const v of trace) peak = Math.max(peak, Math.abs(v));
     const scale = peak > 0 ? (h * 0.34) / peak : 0;
     const mid = h / 2;
-    const step = w / (trace.length - 1);
+    const stepX = w / (trace.length - 1);
     ctx.beginPath();
     for (let i = 0; i < trace.length; i++) {
-      const x = i * step;
+      const x = i * stepX;
       const y = mid - trace[i] * scale;
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
@@ -76,7 +102,7 @@ export default function FaceScan() {
     ctx.fillStyle = '#191917';
     for (const p of peaks) {
       ctx.beginPath();
-      ctx.arc(p * step, mid - trace[p] * scale, 2.2, 0, Math.PI * 2);
+      ctx.arc(p * stepX, mid - trace[p] * scale, 2.2, 0, Math.PI * 2);
       ctx.fill();
     }
   }, []);
@@ -85,6 +111,7 @@ export default function FaceScan() {
     const analysis = analyzeFace(frames);
     setResult(analysis);
     setPhase(analysis.refused ? 'refused' : 'done');
+    setStuck(null);
     setProgress(1);
     if (analysis.trace.length) draw(analysis.trace, analysis.peaks);
     saveFaceScan({
@@ -99,46 +126,60 @@ export default function FaceScan() {
     setSaved(true);
   }, [draw]);
 
-  const sampleRegions = useCallback((ctx: CanvasRenderingContext2D, box: FaceBox, video: HTMLVideoElement, prev: FaceBox | null) => {
-    const S = 64;
-    ctx.drawImage(video, box.x, box.y, box.w, box.h, 0, 0, S, S);
-    const data = ctx.getImageData(0, 0, S, S).data;
-    const band = (from: number, to: number) => {
-      let r = 0, g = 0, b = 0, n = 0;
-      for (let y = Math.floor(S * from); y < Math.floor(S * to); y++) {
-        for (let x = Math.floor(S * 0.18); x < Math.floor(S * 0.82); x++) {
-          const i = (y * S + x) * 4;
-          r += data[i]; g += data[i + 1]; b += data[i + 2]; n++;
+  const sampleRegions = useCallback(
+    (ctx: CanvasRenderingContext2D, box: FaceBox, video: HTMLVideoElement, prevData: Uint8ClampedArray | null) => {
+      const S = 64;
+      ctx.drawImage(video, box.x, box.y, box.w, box.h, 0, 0, S, S);
+      const data = ctx.getImageData(0, 0, S, S).data;
+      const band = (from: number, to: number) => {
+        let r = 0, g = 0, b = 0, n = 0;
+        for (let y = Math.floor(S * from); y < Math.floor(S * to); y++) {
+          for (let x = Math.floor(S * 0.18); x < Math.floor(S * 0.82); x++) {
+            const i = (y * S + x) * 4;
+            r += data[i]; g += data[i + 1]; b += data[i + 2]; n++;
+          }
         }
+        if (!n) return { r: 0, g: 0, b: 0, l: 0 };
+        r /= n; g /= n; b /= n;
+        return { r, g, b, l: (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 };
+      };
+      const forehead = band(0.1, 0.24);
+      const eyes = band(0.34, 0.46);
+      const underEye = band(0.47, 0.57);
+      const cheeks = band(0.58, 0.76);
+      // Frame-to-frame change across the sampled face region: how much the head
+      // moved between two frames, not how much the box moved.
+      let motion = 0;
+      if (prevData) {
+        let sum = 0;
+        for (let i = 1; i < data.length; i += 4) sum += Math.abs(data[i] - prevData[i]);
+        motion = sum / (data.length / 4) / 255;
       }
-      if (!n) return { r: 0, g: 0, b: 0, l: 0 };
-      r /= n; g /= n; b /= n;
-      return { r, g, b, l: 0.2126 * r + 0.7152 * g + 0.0722 * b };
-    };
-    const forehead = band(0.1, 0.24);
-    const eyes = band(0.34, 0.46);
-    const underEye = band(0.47, 0.57);
-    const cheeks = band(0.58, 0.76);
-    const motion = prev ? Math.min(1, (Math.abs(box.x - prev.x) + Math.abs(box.y - prev.y) + Math.abs(box.w - prev.w)) / (box.w * 0.4)) : 0;
-    return {
-      rgb: { r: cheeks.r, g: cheeks.g, b: cheeks.b },
-      regions: {
-        forehead: forehead.l,
-        eyes: eyes.l,
-        underEye: underEye.l,
-        cheeks: cheeks.l,
-        skinHex: `#${Math.round(cheeks.r).toString(16).padStart(2, '0')}${Math.round(cheeks.g).toString(16).padStart(2, '0')}${Math.round(cheeks.b).toString(16).padStart(2, '0')}`,
+      return {
+        rgb: { r: cheeks.r, g: cheeks.g, b: cheeks.b },
+        luma: cheeks.l,
         motion,
-      },
-    };
-  }, []);
+        regions: {
+          forehead: forehead.l * 100,
+          eyes: eyes.l * 100,
+          underEye: underEye.l * 100,
+          cheeks: cheeks.l * 100,
+          skinHex: `#${Math.round(cheeks.r).toString(16).padStart(2, '0')}${Math.round(cheeks.g).toString(16).padStart(2, '0')}${Math.round(cheeks.b).toString(16).padStart(2, '0')}`,
+          motion: Math.min(100, motion * 255 * 2),
+        },
+      };
+    },
+    [],
+  );
 
   const scan = useCallback(async (mode?: 'demo' | 'camera') => {
     setError(null);
     setResult(null);
-    setLiveBpm(null);
     setSaved(false);
     setProgress(0);
+    setStep('frame');
+    setStuck(null);
+    setBoxPct(null);
     framesRef.current = [];
     runningRef.current = true;
     const useDemo = mode === 'demo' || (mode !== 'camera' && demo);
@@ -150,7 +191,11 @@ export default function FaceScan() {
       const t0 = performance.now();
       timerRef.current = window.setInterval(() => {
         if (!runningRef.current) return;
-        const want = Math.min(frames.length, Math.floor(((performance.now() - t0) / 1000) * HZ * 4));
+        const elapsed = (performance.now() - t0) / 1000;
+        // Walk the same steps the camera path walks, so the demo shows the
+        // real screen rather than a shortcut through it.
+        setStep(elapsed < 1.5 ? 'frame' : elapsed < 3 ? 'still' : 'measure');
+        const want = Math.min(frames.length, Math.floor(elapsed * HZ * 4));
         while (i < want) {
           framesRef.current.push(frames[i]);
           i++;
@@ -179,8 +224,6 @@ export default function FaceScan() {
     setPhase('starting');
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser will not give the page the front camera.');
-      // A camera that never answers would leave the screen on "Opening…"
-      // forever, so give it a deadline and say so if it misses it.
       const stream = await Promise.race([
         navigator.mediaDevices.getUserMedia({
           video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
@@ -206,44 +249,88 @@ export default function FaceScan() {
       const Detector = (window as unknown as { FaceDetector?: new (o: { fastMode: boolean; maxDetectedFaces: number }) => { detect: (v: HTMLVideoElement) => Promise<{ boundingBox: { x: number; y: number; width: number; height: number } }[]> } }).FaceDetector;
       const detector = Detector ? new Detector({ fastMode: true, maxDetectedFaces: 1 }) : null;
 
-      let prevBox: FaceBox | null = null;
-      let lastDetect = 0;
       let box: FaceBox | null = null;
+      let prevData: Uint8ClampedArray | null = null;
+      let lastDetect = 0;
+      let faceOk = false;
+      let active = 0;
+      let lastTick = performance.now();
+      let stuckFor = 0;
+      let stillFor = 0;
       const t0 = performance.now();
 
       timerRef.current = window.setInterval(async () => {
         if (!runningRef.current || !video.videoWidth) return;
-        const elapsed = (performance.now() - t0) / 1000;
         const now = performance.now();
-        if (detector && now - lastDetect > 500) {
+        const dt = Math.min(0.2, (now - lastTick) / 1000);
+        lastTick = now;
+
+        if (detector && now - lastDetect > 400) {
           lastDetect = now;
           try {
             const faces = await detector.detect(video);
             const b = faces[0]?.boundingBox;
             box = b ? { x: b.x, y: b.y, w: b.width, h: b.height } : null;
-            setFaceSeen(Boolean(b));
-            if (b && video.videoWidth) {
-              setBoxPct({
-                x: (b.x / video.videoWidth) * 100,
-                y: (b.y / video.videoHeight) * 100,
-                w: (b.width / video.videoWidth) * 100,
-                h: (b.height / video.videoHeight) * 100,
-              });
-            } else {
-              setBoxPct(null);
-            }
+            faceOk = Boolean(b);
+            setBoxPct(
+              b && video.videoWidth
+                ? {
+                    x: (b.x / video.videoWidth) * 100,
+                    y: (b.y / video.videoHeight) * 100,
+                    w: (b.width / video.videoWidth) * 100,
+                    h: (b.height / video.videoHeight) * 100,
+                  }
+                : null,
+            );
           } catch {
             box = null;
           }
         }
+
         const vw = video.videoWidth;
         const vh = video.videoHeight;
         const useBox: FaceBox = box ?? { x: vw * 0.28, y: vh * 0.16, w: vw * 0.44, h: vh * 0.62 };
-        const sample = sampleRegions(ctx, useBox, video, prevBox);
-        prevBox = useBox;
-        framesRef.current.push({ t: elapsed, ...sample });
-        setProgress(Math.min(1, elapsed / DURATION));
-        if (elapsed >= DURATION) {
+        const sample = sampleRegions(ctx, useBox, video, prevData);
+        prevData = ctx.getImageData(0, 0, 64, 64).data;
+        framesRef.current.push({ t: active, ...sample });
+
+        // Without a face detector the brightness of the sampled region is the
+        // only sign of whether a face is in the box, so it stands in for one.
+        const lightOk = sample.luma > LUMA_MIN && sample.luma < LUMA_MAX;
+        const inFrame = detector ? faceOk && lightOk : lightOk;
+        const stillOk = sample.motion < MOTION_MAX;
+
+        if (!inFrame) {
+          setStep('frame');
+          stuckFor += dt;
+          stillFor = 0;
+          setStuck(
+            stuckFor > STUCK_AFTER
+              ? sample.luma <= LUMA_MIN
+                ? 'Too dark for the camera. Move towards a light or a window.'
+                : sample.luma >= LUMA_MAX
+                  ? 'Too bright behind you. Turn so the light is on your face.'
+                  : 'Your face is not in the box. Line it up and the scan carries on.'
+              : null,
+          );
+        } else if (!stillOk) {
+          setStep('still');
+          stuckFor += dt;
+          stillFor = 0;
+          setStuck(stuckFor > STUCK_AFTER ? 'Hold still for a moment. The count waits for you.' : null);
+        } else {
+          setStep('measure');
+          stillFor += dt;
+          if (stillFor > 0.5) {
+            stuckFor = 0;
+            setStuck(null);
+          }
+          active += dt;
+        }
+
+        setProgress(Math.min(1, active / DURATION));
+
+        if (active >= DURATION || (now - t0) / 1000 > 45) {
           stop();
           finish(framesRef.current);
         }
@@ -255,11 +342,8 @@ export default function FaceScan() {
         const partial = analyzeFace(frames.slice(-HZ * 14));
         if (partial.trace.length) {
           draw(partial.trace, partial.peaks);
-          setLiveBpm(partial.bpm);
           return;
         }
-        // Too early for a rate: still show the shape of the signal so the
-        // screen is not blank while it settles.
         const recent = frames.slice(-HZ * 6).map((f) => f.rgb.g);
         if (recent.length < 30) return;
         const avg = recent.reduce((a, b) => a + b, 0) / recent.length;
@@ -293,14 +377,23 @@ export default function FaceScan() {
     setPhase('idle');
     setResult(null);
     setProgress(0);
-    setLiveBpm(null);
+    setStep('frame');
+    setStuck(null);
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (canvas && ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
   }, [stop]);
 
   const scanning = phase === 'scanning' || phase === 'starting';
-  const v = result?.visuals;
+  const summary = useMemo(() => {
+    if (!result) return null;
+    // The scan that just finished is the newest stored one; compare against
+    // everything before it.
+    return summarise(result, history.slice(1));
+  }, [result, history]);
+  const remaining = Math.max(0, Math.ceil(DURATION * (1 - progress)));
+  const stepIndex = step === 'frame' ? 0 : step === 'still' ? 1 : 2;
+  const accepted = history.filter((h) => h.accepted && h.bpm !== null);
 
   return (
     <section className="meter" data-phase={phase} data-demo={demo ? 'true' : 'false'}>
@@ -323,9 +416,16 @@ export default function FaceScan() {
         <div className="readout face-readout">
           <div>
             <h2 className="face-title num">
-              {phase === 'starting' ? 'Opening…' : `${Math.max(0, Math.ceil(DURATION * (1 - progress)))} s left`}
+              {phase === 'starting' ? 'Opening…' : stuck ? 'Waiting' : `${remaining} s left`}
             </h2>
-            <p className="face-conditions">{demo ? 'Demo face' : 'Stay centred, no flash'}</p>
+            <p className="face-conditions">
+              {phase === 'starting' ? 'Front camera' : demo ? 'Demo face' : STEP_COPY[step].title}
+            </p>
+            <div className="face-steps" aria-hidden="true">
+              {[0, 1, 2].map((i) => (
+                <span key={i} className={i <= stepIndex ? 'on' : ''} />
+              ))}
+            </div>
           </div>
 
           <div className="face-preview-wrap">
@@ -362,18 +462,46 @@ export default function FaceScan() {
         {phase === 'starting' && <div className="trace-empty">Opening the front camera…</div>}
       </div>
 
-      <p className="face-capture-hint">
-        {demo
-          ? 'Demo scan: the preview stays empty because there is no camera feed.'
-          : faceSeen
-            ? 'In frame. Hold still.'
-            : 'Move your face into the frame.'}
-      </p>
+      {phase === 'done' && summary && (
+        <div className="face-summary-block">
+          <p className="face-summary">{summary.lead}</p>
+          {summary.note && <p className="face-summary-note">{summary.note}</p>}
+        </div>
+      )}
+
+      {phase === 'done' && result && (
+        <dl className="face-values">
+          <div>
+            <dt>Beat-to-beat</dt>
+            <dd>
+              {result.rmssd !== null && result.sdnn !== null
+                ? `RMSSD ${Math.round(result.rmssd)} · SDNN ${Math.round(result.sdnn)} ms`
+                : 'Not enough steady beats'}
+            </dd>
+          </div>
+          <div>
+            <dt>Breathing</dt>
+            <dd>{result.breathsPerMin !== null ? `${Math.round(result.breathsPerMin)} a minute` : 'No clear pattern'}</dd>
+          </div>
+          <div>
+            <dt>Signal</dt>
+            <dd>{result.quality} / 100</dd>
+          </div>
+        </dl>
+      )}
+
+      {scanning && (
+        <p className="face-capture-hint">
+          {demo ? 'Demo scan: the preview stays empty because there is no camera feed.' : stuck ?? STEP_COPY[step].hint}
+        </p>
+      )}
 
       <p className="disclaimer">
         {demo
           ? 'Demo scan: this trace is generated, not from your camera, so you can see how a scan looks.'
-          : 'This is a wellness estimate. Pulse is not a medical device.'}
+          : phase === 'refused' && result?.reason
+            ? `${result.reason} ${FACE_COPY.notMedical}`
+            : error ?? 'This is a wellness estimate. Pulse is not a medical device.'}
       </p>
 
       <div className="meter-actions">
@@ -389,6 +517,33 @@ export default function FaceScan() {
       </div>
 
       {saved && phase === 'done' && <p className="disclaimer">Saved on this phone, like every other reading.</p>}
+
+      <div className="checkins">
+        <div className="checkins-head">
+          <span className="meter-label">Check-ins</span>
+          <span className="checkins-count">
+            {accepted.length === 0 ? 'none yet' : `${accepted.length} saved`}
+          </span>
+        </div>
+        {accepted.length === 0 ? (
+          <p className="checkins-empty">
+            Your check-ins collect here. One a day is enough for your own range to mean something.
+          </p>
+        ) : (
+          <ul className="checkins-list">
+            {accepted.slice(0, 6).map((c) => (
+              <li key={c.at}>
+                <span className="checkins-when">{whenLabel(c.at)}</span>
+                <span className="checkins-num">{c.bpm} bpm</span>
+                <span className="checkins-side">
+                  {c.rmssd !== null ? `${Math.round(c.rmssd)} ms` : '—'}
+                  {c.breathsPerMin !== null ? ` · ${Math.round(c.breathsPerMin)}/min` : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </section>
   );
 }

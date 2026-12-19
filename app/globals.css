@@ -890,3 +890,110 @@ button:active, a:active { opacity: .72; }
   font-weight: 600;
   letter-spacing: -.01em;
 }
+
+/* Guided capture steps */
+
+.face-steps {
+  display: flex;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.face-steps span {
+  width: 18px;
+  height: 2px;
+  background: var(--line);
+}
+
+.face-steps span.on { background: var(--pulse); }
+
+/* Check-in summary */
+
+.face-summary-block {
+  margin: 22px 0 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.face-summary {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.45;
+  letter-spacing: -.015em;
+  font-weight: 600;
+}
+
+.face-summary-note {
+  margin: 8px 0 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--quiet);
+}
+
+/* Check-in history */
+
+.checkins {
+  margin: 28px 0 0;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+
+.checkins-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.checkins-count {
+  font: 500 11px/1.4 var(--mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--quiet);
+}
+
+.checkins-empty {
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--quiet);
+}
+
+.checkins-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+
+.checkins-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.checkins-when {
+  flex: 1;
+  font: 500 11.5px/1.4 var(--mono);
+  letter-spacing: .04em;
+  color: var(--quiet);
+}
+
+.checkins-num {
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.checkins-side {
+  font: 500 11.5px/1.4 var(--mono);
+  color: var(--quiet);
+  text-align: right;
+}
+
+.checkins-baseline {
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+}

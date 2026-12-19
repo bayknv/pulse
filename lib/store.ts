@@ -172,6 +172,10 @@ export function saveFaceScan(scan: Omit<FaceScan, 'at'>): void {
   write(FACE_KEY, list.slice(-500));
 }
 
+export function listFaceScans(): FaceScan[] {
+  return read<FaceScan[]>(FACE_KEY, []);
+}
+
 export function lastFaceScan(): FaceScan | null {
   const list = read<FaceScan[]>(FACE_KEY, []);
   return list.length ? list[list.length - 1] : null;

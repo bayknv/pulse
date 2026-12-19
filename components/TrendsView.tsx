@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BarChart, LineChart } from '@/components/Charts';
 import { shiftDay, today } from '@/lib/device';
-import { getTrends } from '@/lib/store';
+import { getTrends, listFaceScans, type FaceScan as StoredScan } from '@/lib/store';
 import type { Trends } from '@/lib/types';
 
 const WINDOW = 14;
@@ -48,6 +48,7 @@ export default function TrendsView() {
   const [data, setData] = useState<Trends | null>(null);
   const [error, setError] = useState(false);
   const [sample, setSample] = useState(false);
+  const [checkins, setCheckins] = useState<StoredScan[]>([]);
 
   useEffect(() => {
     const wantsDemo = new URLSearchParams(window.location.search).get('demo') === '1';
@@ -63,6 +64,10 @@ export default function TrendsView() {
     } catch {
       setError(true);
     }
+  }, []);
+
+  useEffect(() => {
+    setCheckins(listFaceScans().filter((c) => c.accepted && c.bpm !== null).slice().reverse());
   }, []);
 
   const series = useMemo(() => {
@@ -99,6 +104,38 @@ export default function TrendsView() {
   return (
     <div>
       <section className="card trend-block" style={{ marginTop: 0 }}>
+        <div className="trend-head">
+          <h2>Check-ins</h2>
+          <span className="chip">{checkins.length === 0 ? 'None yet' : `${checkins.length} saved`}</span>
+        </div>
+        {checkins.length === 0 ? (
+          <p className="chart-empty" style={{ paddingTop: 10 }}>
+            Face check-ins land here. Two or three are enough to start seeing your own range.
+          </p>
+        ) : (
+          <>
+            <p className="checkins-baseline">
+              Your usual: {Math.round(checkins.reduce((a, c) => a + (c.bpm as number), 0) / checkins.length)} bpm
+              {' '}across {checkins.length} check-in{checkins.length === 1 ? '' : 's'}
+              {checkins.length > 1 ? `, ${when(checkins[checkins.length - 1].at)} first` : ''}.
+            </p>
+            <ul className="checkins-list" style={{ marginTop: 4 }}>
+              {checkins.slice(0, 5).map((c) => (
+                <li key={c.at}>
+                  <span className="checkins-when">{when(c.at)}</span>
+                  <span className="checkins-num">{c.bpm} bpm</span>
+                  <span className="checkins-side">
+                    {c.rmssd !== null ? `${Math.round(c.rmssd)} ms` : '—'}
+                    {c.breathsPerMin !== null ? ` · ${Math.round(c.breathsPerMin)}/min` : ''}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
+
+      <section className="card trend-block">
         <div className="trend-head">
           <h2>Last reading</h2>
           {sample && <span className="chip">Sample data</span>}
