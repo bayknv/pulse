@@ -193,7 +193,7 @@ function PhoneArt() {
           <stop offset="100%" stopColor="#c9564a" stopOpacity="0" />
         </radialGradient>
       </defs>
-      <circle cx="238" cy="58" r="54" fill="url(#lensGlow)" />
+      <circle cx="206" cy="62" r="56" fill="url(#lensGlow)" />
       <rect x="62" y="26" width="176" height="368" rx="30" fill="#fffefa" stroke="#1b1c18" strokeWidth="2.5" />
       <rect x="78" y="42" width="144" height="336" rx="18" fill="#faf8f2" stroke="#e2ded3" strokeWidth="1.5" />
       <text x="94" y="92" fontSize="12" letterSpacing="1.6" fill="#8b8f88" fontFamily="system-ui, sans-serif">
@@ -225,17 +225,9 @@ function PhoneArt() {
       <text x="106" y="334" fontSize="16" fill="#1b1c18" fontFamily="system-ui, sans-serif" fontWeight="600">
         7.5 h
       </text>
-      <circle cx="238" cy="58" r="17" fill="#1b1c18" opacity="0.9" />
-      <circle cx="238" cy="58" r="9" fill="#c9564a" opacity="0.85" />
-      <path
-        d="M196 8c22-2 44 10 52 30 6 15 4 27 4 27"
-        fill="none"
-        stroke="#1b1c18"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        opacity="0.35"
-      />
-      <ellipse cx="240" cy="46" rx="30" ry="24" fill="#1b1c18" opacity="0.08" />
+      <circle cx="206" cy="62" r="15" fill="#1b1c18" opacity="0.92" />
+      <circle cx="206" cy="62" r="7" fill="#c9564a" />
+      <path d="M206 40v-8M222 48l6-6M190 48l-6-6" stroke="#a8453b" strokeWidth="2" strokeLinecap="round" opacity="0.5" />
     </svg>
   );
 }

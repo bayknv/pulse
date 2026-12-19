@@ -18,15 +18,17 @@ export function LineChart({
   color = '#0e5f4a',
   unit = '',
   floorPad = 0.15,
+  range,
 }: {
   values: Series;
   color?: string;
   unit?: string;
   floorPad?: number;
+  range?: [number, number];
 }) {
   const n = Math.max(values.length, 2);
-  const [lo, hi] = extent(values, [0, 1]);
-  const pad = (hi - lo) * floorPad;
+  const [lo, hi] = range ?? extent(values, [0, 1]);
+  const pad = range ? 0 : (hi - lo) * floorPad;
   const min = lo - pad;
   const max = hi + pad;
   const x = (i: number) => PAD + (i / (n - 1)) * (W - PAD * 2);

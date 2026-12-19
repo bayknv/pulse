@@ -28,15 +28,11 @@ export default function PulseMeter() {
   const timerRef = useRef<number | null>(null);
   const runningRef = useRef(false);
 
-  useEffect(() => {
-    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('demo') === '1') {
-      setDemo(true);
-    }
-  }, []);
+  const autostarted = useRef(false);
 
   const stopStream = useCallback(() => {
     runningRef.current = false;
-    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    if (rafRef.current !== null) window.clearInterval(rafRef.current);
     if (timerRef.current !== null) window.clearInterval(timerRef.current);
     rafRef.current = null;
     timerRef.current = null;
@@ -125,8 +121,9 @@ export default function PulseMeter() {
     const video = videoRef.current;
     const speed = 4; // demo runs at 4x so it does not hold the screen for 30 seconds
 
-    const loop = (now: number) => {
+    const loop = () => {
       if (!runningRef.current) return;
+      const now = performance.now();
       const elapsed = (now - t0) / 1000;
       if (source === 'demo' && demo) {
         const want = Math.min(demo.length, Math.floor(elapsed * SAMPLE_HZ * speed));
@@ -162,9 +159,8 @@ export default function PulseMeter() {
           return;
         }
       }
-      rafRef.current = requestAnimationFrame(loop);
     };
-    rafRef.current = requestAnimationFrame(loop);
+    rafRef.current = window.setInterval(loop, 33);
 
     timerRef.current = window.setInterval(() => {
       const s = samplesRef.current;
@@ -190,7 +186,7 @@ export default function PulseMeter() {
     }, 400);
   }, [drawTrace, finish, stopStream]);
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (mode?: 'demo' | 'camera') => {
     setError(null);
     setAnalysis(null);
     setLiveBpm(null);
@@ -198,8 +194,9 @@ export default function PulseMeter() {
     setProgress(0);
     samplesRef.current = [];
     runningRef.current = true;
+    const useDemo = mode === 'demo' || (mode !== 'camera' && demo);
 
-    if (demo) {
+    if (useDemo) {
       setPhase('measuring');
       tick('demo');
       return;
@@ -247,6 +244,17 @@ export default function PulseMeter() {
       );
     }
   }, [demo, stopStream, tick]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const isDemo = params.get('demo') === '1';
+    if (isDemo) setDemo(true);
+    if (isDemo && params.get('autostart') === '1' && !autostarted.current) {
+      autostarted.current = true;
+      window.setTimeout(() => void start('demo'), 600);
+    }
+  }, [start]);
 
   const reset = useCallback(() => {
     stopStream();
@@ -298,16 +306,23 @@ export default function PulseMeter() {
         </div>
       ) : measuring ? (
         <div className="readout">
-          <div className="bpm num">
-            {liveBpm ?? '—'}
-            <small>{liveBpm ? 'bpm' : 'reading'}</small>
-          </div>
+          {liveBpm ? (
+            <div className="bpm num">
+              {liveBpm}
+              <small>bpm</small>
+            </div>
+          ) : (
+            <div className="readout-side" style={{ paddingBottom: 2, fontSize: 14 }}>
+              Listening for a beat…
+            </div>
+          )}
           <div className="readout-side">{Math.round(progress * 100)}% of 30s</div>
         </div>
       ) : (
         <div className="readout">
-          <div className="dash">—</div>
-          <div className="readout-side">{phase === 'refused' ? 'No number, on purpose' : 'Nothing measured yet'}</div>
+          <div className="readout-side" style={{ paddingBottom: 2, fontSize: 14 }}>
+            {phase === 'refused' ? 'No number, on purpose' : 'Nothing measured yet'}
+          </div>
         </div>
       )}
 
@@ -363,7 +378,7 @@ export default function PulseMeter() {
             Stop
           </button>
         ) : (
-          <button className="btn" onClick={start}>
+          <button className="btn" onClick={() => start()}>
             {phase === 'idle' ? 'Start a 30-second reading' : 'Read again'}
           </button>
         )}

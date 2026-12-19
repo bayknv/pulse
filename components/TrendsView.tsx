@@ -21,10 +21,10 @@ function drift(recent: (number | null)[], prev: (number | null)[], tolerance: nu
     return { text: 'not far enough along to call a direction yet', tone: 'steady' as const, delta: 0 };
   }
   const delta = r - p;
-  if (Math.abs(delta) <= tolerance) return { text: 'steady on the week before', tone: 'steady' as const, delta };
+  if (Math.abs(delta) <= tolerance) return { text: 'steady from the week before', tone: 'steady' as const, delta };
   const dir = delta > 0 ? 'up' : 'down';
   return {
-    text: `${dir} ${Math.abs(delta).toFixed(digits)} ${unit} on the week before`,
+    text: `${dir} ${Math.abs(delta).toFixed(digits)} ${unit} from the week before`,
     tone: (delta > 0 ? 'up' : 'steady') as 'up' | 'steady',
     delta,
   };
@@ -91,7 +91,7 @@ export default function TrendsView() {
   }
 
   const pulseDrift = drift(series.pulse.slice(7), series.pulse.slice(0, 7), 2, 'bpm');
-  const sleepDrift = drift(series.sleep.slice(7), series.sleep.slice(0, 7), 0.3, 'h', 1);
+  const sleepDrift = drift(series.sleep.slice(7), series.sleep.slice(0, 7), 0.5, 'h', 1);
   const logged = series.pulse.filter((v) => v !== null).length;
   const last = data.lastPulse;
 
@@ -160,7 +160,7 @@ export default function TrendsView() {
           <span className="val">1 rough · 5 great</span>
         </div>
         <div className="chart">
-          <LineChart values={series.feel} color="#5d615b" unit="mood" />
+          <LineChart values={series.feel} color="#5d615b" unit="mood" range={[1, 5]} />
         </div>
       </section>
 
