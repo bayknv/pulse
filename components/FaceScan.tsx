@@ -160,6 +160,18 @@ export default function FaceScan() {
           finish(framesRef.current);
         }
       }, 33);
+      previewRef.current = window.setInterval(() => {
+        const got = framesRef.current;
+        if (got.length < HZ * 3) return;
+        const partial = analyzeFace(got.slice(-HZ * 14));
+        if (partial.trace.length) {
+          draw(partial.trace, partial.peaks);
+          return;
+        }
+        const recent = got.slice(-HZ * 6).map((f) => f.rgb.g);
+        const avg = recent.reduce((a, b) => a + b, 0) / recent.length;
+        draw(recent.map((v) => v - avg), []);
+      }, 700);
       return;
     }
 

@@ -424,8 +424,9 @@ export function demoFrames(durationS = 20, bpm = 64, hz = HZ): Frame[] {
     const t = i / hz;
     const phase = 2 * Math.PI * f * t;
     // Blood volume: green dips as the pulse arrives.
-    const pulse = -1.05 * Math.sin(phase) - 0.18 * Math.sin(2 * phase + 0.5);
-    const breath = 0.35 * Math.sin(2 * Math.PI * 0.23 * t);
+    const breathMod = 1 + 0.32 * Math.sin(2 * Math.PI * 0.23 * t);
+    const pulse = (-1.05 * Math.sin(phase) - 0.18 * Math.sin(2 * phase + 0.5)) * breathMod;
+    const breath = 0.9 * Math.sin(2 * Math.PI * 0.23 * t);
     const jitter = () => (Math.random() - 0.5) * 0.18;
     const g = 138 + pulse + breath + jitter();
     const r = 176 + 0.4 * pulse + breath + jitter();
