@@ -997,3 +997,34 @@ button:active, a:active { opacity: .72; }
   font-size: 14px;
   line-height: 1.5;
 }
+
+/* Four-stage progress rule under the capture readout */
+
+.face-progress {
+  display: flex;
+  gap: 4px;
+  margin: 14px 0 0;
+}
+
+.face-progress > span {
+  height: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.face-progress > span > i {
+  display: block;
+  height: 100%;
+  background: var(--pulse);
+}
+
+.checkins-when em {
+  display: block;
+  margin-top: 3px;
+  font-style: normal;
+  font-family: inherit;
+  font-size: 13.5px;
+  letter-spacing: -.01em;
+  color: var(--ink);
+  font-weight: 500;
+}

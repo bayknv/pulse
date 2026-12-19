@@ -13,15 +13,19 @@ const LUMA_MAX = 0.94;
 const STUCK_AFTER = 4;
 
 type Phase = 'idle' | 'starting' | 'scanning' | 'done' | 'refused' | 'error';
-type Step = 'frame' | 'still' | 'measure';
 
 type FaceBox = { x: number; y: number; w: number; h: number };
 
-const STEP_COPY: Record<Step, { title: string; hint: string }> = {
-  frame: { title: 'Sit in the light', hint: 'Put your face in the box. Light in front of you, nothing bright behind.' },
-  still: { title: 'Hold still', hint: 'Breathe normally. Moving blurs the trace.' },
-  measure: { title: 'Reading now', hint: 'Breathe normally and keep still.' },
-};
+/**
+ * Four stages across the twenty seconds. The stage comes from time actually
+ * captured, so pausing for a problem holds the stage as well as the count.
+ */
+const STAGES = [
+  { key: 'settle', label: '01 / Settle', copy: 'Keep your head still. Let your shoulders relax.', share: 0.2 },
+  { key: 'breathe', label: '02 / Breathe', copy: 'Breathe as you normally would.', share: 0.4 },
+  { key: 'listen', label: '03 / Listen', copy: 'Stay still while Pulse checks the signal.', share: 0.2 },
+  { key: 'finish', label: '04 / Finish', copy: 'Almost there. Stay as you are.', share: 0.2 },
+] as const;
 
 function whenLabel(iso: string): string {
   const d = new Date(iso);
@@ -40,7 +44,6 @@ export default function FaceScan() {
   const [demo, setDemo] = useState(false);
   const [boxPct, setBoxPct] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [saved, setSaved] = useState(false);
-  const [step, setStep] = useState<Step>('frame');
   const [stuck, setStuck] = useState<string | null>(null);
   const [history, setHistory] = useState<StoredScan[]>([]);
 
@@ -177,7 +180,6 @@ export default function FaceScan() {
     setResult(null);
     setSaved(false);
     setProgress(0);
-    setStep('frame');
     setStuck(null);
     setBoxPct(null);
     framesRef.current = [];
@@ -194,7 +196,6 @@ export default function FaceScan() {
         const elapsed = (performance.now() - t0) / 1000;
         // Walk the same steps the camera path walks, so the demo shows the
         // real screen rather than a shortcut through it.
-        setStep(elapsed < 1.5 ? 'frame' : elapsed < 3 ? 'still' : 'measure');
         const want = Math.min(frames.length, Math.floor(elapsed * HZ * 4));
         while (i < want) {
           framesRef.current.push(frames[i]);
@@ -301,7 +302,6 @@ export default function FaceScan() {
         const stillOk = sample.motion < MOTION_MAX;
 
         if (!inFrame) {
-          setStep('frame');
           stuckFor += dt;
           stillFor = 0;
           setStuck(
@@ -314,12 +314,10 @@ export default function FaceScan() {
               : null,
           );
         } else if (!stillOk) {
-          setStep('still');
           stuckFor += dt;
           stillFor = 0;
           setStuck(stuckFor > STUCK_AFTER ? 'Hold still for a moment. The count waits for you.' : null);
         } else {
-          setStep('measure');
           stillFor += dt;
           if (stillFor > 0.5) {
             stuckFor = 0;
@@ -377,7 +375,6 @@ export default function FaceScan() {
     setPhase('idle');
     setResult(null);
     setProgress(0);
-    setStep('frame');
     setStuck(null);
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
@@ -392,17 +389,32 @@ export default function FaceScan() {
     return summarise(result, history.slice(1));
   }, [result, history]);
   const remaining = Math.max(0, Math.ceil(DURATION * (1 - progress)));
-  const stepIndex = step === 'frame' ? 0 : step === 'still' ? 1 : 2;
+  const captured = progress * DURATION;
+  const stageIndex = captured < 4 ? 0 : captured < 12 ? 1 : captured < 16 ? 2 : 3;
+  const stage = STAGES[stageIndex];
   const accepted = history.filter((h) => h.accepted && h.bpm !== null);
+  const usualBpm = useMemo(() => {
+    const nums = accepted.map((c) => c.bpm as number).sort((a, b) => a - b);
+    if (!nums.length) return null;
+    return nums[Math.floor(nums.length / 2)];
+  }, [accepted]);
 
   return (
     <section className="meter" data-phase={phase} data-demo={demo ? 'true' : 'false'}>
       <div className="meter-top">
-        <span className="meter-label">Face scan</span>
+        <span className="meter-label">{scanning ? stage.label : 'Face scan'}</span>
         <span className={`chip ${scanning ? 'live' : phase === 'done' ? 'good' : ''}`}>
           {demo ? 'Demo signal' : scanning ? 'Reading' : phase === 'done' ? 'Done' : phase === 'refused' ? 'No reading' : 'Ready'}
         </span>
       </div>
+
+      {phase === 'done' && summary && (
+        <div className="face-summary-block">
+          <span className="meter-label">{summary.label}</span>
+          <p className="face-summary">{summary.lead}</p>
+          {summary.note && <p className="face-summary-note">{summary.note}</p>}
+        </div>
+      )}
 
       {phase === 'done' && result?.bpm ? (
         <div className="readout">
@@ -419,13 +431,8 @@ export default function FaceScan() {
               {phase === 'starting' ? 'Opening…' : stuck ? 'Waiting' : `${remaining} s left`}
             </h2>
             <p className="face-conditions">
-              {phase === 'starting' ? 'Front camera' : demo ? 'Demo face' : STEP_COPY[step].title}
+              {phase === 'starting' ? 'Front camera' : demo ? 'Demo face' : stuck ? 'Paused' : 'Front camera'}
             </p>
-            <div className="face-steps" aria-hidden="true">
-              {[0, 1, 2].map((i) => (
-                <span key={i} className={i <= stepIndex ? 'on' : ''} />
-              ))}
-            </div>
           </div>
 
           <div className="face-preview-wrap">
@@ -442,9 +449,30 @@ export default function FaceScan() {
       ) : (
         <div className="readout">
           <h2 className="face-title">
-            {phase === 'refused' ? 'No reading' : phase === 'error' ? 'Camera unavailable' : 'Face the light'}
+            {phase === 'refused' ? 'No reading' : phase === 'error' ? 'Camera unavailable' : 'Take a moment.'}
           </h2>
           <div className="readout-side">Front camera</div>
+        </div>
+      )}
+
+      {!scanning && phase !== 'done' && phase !== 'refused' && (
+        <p className="face-capture-hint">
+          Rest your phone at eye level. Find even light and let your breathing settle.
+        </p>
+      )}
+
+      {scanning && phase !== 'starting' && (
+        <div className="face-progress" aria-hidden="true">
+          {STAGES.map((st, i) => {
+            const from = STAGES.slice(0, i).reduce((a, b) => a + b.share, 0) * DURATION;
+            const span = st.share * DURATION;
+            const filled = Math.max(0, Math.min(1, (captured - from) / span));
+            return (
+              <span key={st.key} style={{ flexGrow: st.share * 10 }}>
+                <i style={{ width: `${filled * 100}%` }} />
+              </span>
+            );
+          })}
         </div>
       )}
 
@@ -462,13 +490,6 @@ export default function FaceScan() {
         {phase === 'starting' && <div className="trace-empty">Opening the front camera…</div>}
       </div>
 
-      {phase === 'done' && summary && (
-        <div className="face-summary-block">
-          <p className="face-summary">{summary.lead}</p>
-          {summary.note && <p className="face-summary-note">{summary.note}</p>}
-        </div>
-      )}
-
       {phase === 'done' && result && (
         <dl className="face-values">
           <div>
@@ -476,7 +497,7 @@ export default function FaceScan() {
             <dd>
               {result.rmssd !== null && result.sdnn !== null
                 ? `RMSSD ${Math.round(result.rmssd)} · SDNN ${Math.round(result.sdnn)} ms`
-                : 'Not enough steady beats'}
+                : 'Beat timing unclear'}
             </dd>
           </div>
           <div>
@@ -492,7 +513,7 @@ export default function FaceScan() {
 
       {scanning && (
         <p className="face-capture-hint">
-          {demo ? 'Demo scan: the preview stays empty because there is no camera feed.' : stuck ?? STEP_COPY[step].hint}
+          {demo ? 'Demo scan: the preview stays empty because there is no camera feed.' : stuck ?? stage.copy}
         </p>
       )}
 
@@ -533,12 +554,19 @@ export default function FaceScan() {
           <ul className="checkins-list">
             {accepted.slice(0, 6).map((c) => (
               <li key={c.at}>
-                <span className="checkins-when">{whenLabel(c.at)}</span>
-                <span className="checkins-num">{c.bpm} bpm</span>
-                <span className="checkins-side">
-                  {c.rmssd !== null ? `${Math.round(c.rmssd)} ms` : '—'}
-                  {c.breathsPerMin !== null ? ` · ${Math.round(c.breathsPerMin)}/min` : ''}
+                <span className="checkins-when">
+                  {whenLabel(c.at)}
+                  <em>
+                    {usualBpm === null || accepted.length < 3
+                      ? 'Building your reference'
+                      : (c.bpm as number) > usualBpm * 1.05
+                        ? 'Faster than usual'
+                        : (c.bpm as number) < usualBpm * 0.95
+                          ? 'Slower than usual'
+                          : 'Close to your usual pulse'}
+                  </em>
                 </span>
+                <span className="checkins-num">{c.bpm} bpm</span>
               </li>
             ))}
           </ul>
